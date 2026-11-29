@@ -33,4 +33,4 @@ manylinux-aarch64-image = "manylinux2014"
 [tool.cibuildwheel.windows]
 # Static libnfs built by the script, found through the compiler's INCLUDE/LIB.
 before-all = "bash .github/scripts/build-libnfs-windows.sh"
-environment = { INCLUDE = "C:\\libnfs-install\\include;$INCLUDE", LIB = "C:\\libnfs-install\\lib;$LIB" }
+environment = { INCLUDE = "C:/libnfs-install/include;$INCLUDE", LIB = "C:/libnfs-install/lib;$LIB" }
