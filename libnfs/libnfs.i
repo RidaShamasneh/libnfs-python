@@ -42,6 +42,17 @@
 #endif
 %}
 
+%init %{
+#ifdef _WIN32
+    /* libnfs leaves Winsock initialisation to the application; without it
+     * every name lookup fails with WSANOTINITIALISED (10093). */
+    {
+        WSADATA wsa_data;
+        WSAStartup(MAKEWORD(2, 2), &wsa_data);
+    }
+#endif
+%}
+
 %constant int NFS_V3   = NFS_V3;
 %constant int NFS_V4   = NFS_V4;
 %constant int NFS_V4_1 = NFS_V4_1;
