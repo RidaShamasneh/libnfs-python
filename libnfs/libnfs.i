@@ -18,6 +18,11 @@
 %module libnfs
 
 %{
+#ifdef _WIN32
+/* struct timeval, used by libnfs.h, comes from winsock2.h on Windows. */
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 #include <nfsc/libnfs.h>
 
 /* NFS_V3 and NFS_V4 are in the raw headers, NFS_V4_1 and NFS_V4_2 only in
