@@ -29,3 +29,8 @@ repair-wheel-command = "LD_LIBRARY_PATH=/usr/local/lib auditwheel repair -w {des
 select = "cp3[67]-*"
 manylinux-x86_64-image = "manylinux2014"
 manylinux-aarch64-image = "manylinux2014"
+
+[tool.cibuildwheel.windows]
+# Static libnfs built by the script, found through the compiler's INCLUDE/LIB.
+before-all = "bash .github/scripts/build-libnfs-windows.sh"
+environment = { INCLUDE = "C:\\libnfs-install\\include;$INCLUDE", LIB = "C:\\libnfs-install\\lib;$LIB" }

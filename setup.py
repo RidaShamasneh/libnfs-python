@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import sys
 from setuptools import setup, Extension
 try:
     from setuptools.command.build import build
@@ -31,12 +32,20 @@ readme = 'README.md'
 with open(readme, "r") as f:
     long_description = f.read()
 
+if sys.platform == 'win32':
+    # MSVC: no -g; the static libnfs needs the Windows system libraries.
+    _args = []
+    _libs = ['nfs', 'ws2_32', 'iphlpapi', 'advapi32']
+else:
+    _args = ['-g']
+    _libs = ['nfs']
+
 _libnfs = Extension(name='libnfs._libnfs',
                    sources=['libnfs/libnfs.i'],
                    swig_opts=['-shadow', '-threads'],
-                   extra_link_args=['-g'],
-                   extra_compile_args=['-g'],
-                   libraries=['nfs'],
+                   extra_link_args=_args,
+                   extra_compile_args=_args,
+                   libraries=_libs,
 )
 
 
