@@ -72,7 +72,7 @@ def mount(url):
 
 def run(main):
     """Run main(); report errors like a shell tool instead of a traceback."""
-    prog = sys.argv[0].rsplit('/', 1)[-1]
+    prog = os.path.basename(sys.argv[0])
     try:
         return main() or 0
     except KeyboardInterrupt:
