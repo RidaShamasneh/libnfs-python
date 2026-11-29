@@ -33,9 +33,10 @@ with open(readme, "r") as f:
     long_description = f.read()
 
 if sys.platform == 'win32':
-    # MSVC: no -g; the static libnfs needs the Windows system libraries.
+    # MSVC: no -g; upstream names the Windows library libnfs.lib, and the
+    # static libnfs needs the Windows system libraries.
     _args = []
-    _libs = ['nfs', 'ws2_32', 'iphlpapi', 'advapi32']
+    _libs = ['libnfs', 'ws2_32', 'iphlpapi', 'advapi32']
 else:
     _args = ['-g']
     _libs = ['nfs']
