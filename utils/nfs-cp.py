@@ -14,6 +14,7 @@ Examples:
 import argparse
 import os
 import sys
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import _common
 
@@ -55,7 +56,7 @@ class Remote:
         return self._parent
 
     def is_dir(self):
-        if self.url.endswith('/'):
+        if urlsplit(self.url).path.endswith('/'):
             return True             # nothing to look at, and no mount needed
         try:
             nfs, name = self._in_parent()
@@ -68,7 +69,11 @@ class Remote:
         return nfs.isdir('/' + name)
 
     def child(self, name):
-        return Remote(self.url.rstrip('/') + '/' + name, self.version)
+        # The name goes into the path, ahead of any ?query (uid=, gid=, ...).
+        parts = urlsplit(self.url)
+        path = parts.path.rstrip('/') + '/' + quote(name)
+        return Remote(urlunsplit((parts.scheme, parts.netloc, path,
+                                  parts.query, '')), self.version)
 
     def name(self):
         return _common.split_file_url(self.url)[1]
