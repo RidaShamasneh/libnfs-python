@@ -1,7 +1,7 @@
 """Tests for the command-line tools in utils/ (nfs-ls, nfs-cat, nfs-cp).
 
 They run the scripts as subprocesses against a real server, configured the
-same way as test_nfs.py (NFS_TEST_SERVER, NFS_TEST_EXPORT).  Without
+same way as test_nfs.py (NFS_TEST_SERVER, NFS_TEST_EXPORT, NFS_TEST_ARGS).  Without
 NFS_TEST_SERVER they are skipped.
 """
 import os
@@ -19,6 +19,7 @@ import _common  # noqa: E402
 
 SERVER = os.environ.get('NFS_TEST_SERVER')
 EXPORT = os.environ.get('NFS_TEST_EXPORT', '/export')
+EXTRA_ARGS = os.environ.get('NFS_TEST_ARGS', '')    # e.g. "uid=1000&gid=1000"
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UTILS = os.path.join(ROOT, 'utils')
@@ -85,7 +86,7 @@ class CommandLineToolTests(unittest.TestCase):
 
     def setUp(self):
         self.base = 'nfs://%s%s' % (SERVER, EXPORT)
-        self.nfs = libnfs.NFS('%s?version=4' % self.base)
+        self.nfs = libnfs.NFS(self.with_args('%s?version=4' % self.base))
         self.dirname = 'cli-' + uuid.uuid4().hex
         self.nfs.mkdir('/' + self.dirname)
         self.addCleanup(self.remove_dir)
@@ -99,8 +100,15 @@ class CommandLineToolTests(unittest.TestCase):
                 self.nfs.unlink('/%s/%s' % (self.dirname, name))
         self.nfs.rmdir('/' + self.dirname)
 
+    @staticmethod
+    def with_args(url):
+        """Add NFS_TEST_ARGS (uid, gid, ...) to an nfs:// URL."""
+        if not EXTRA_ARGS or not url.startswith('nfs://'):
+            return url
+        return url + ('&' if '?' in url else '?') + EXTRA_ARGS
+
     def tool(self, name, *args):
-        return run(name, '--nfs-version', '4', *args)
+        return run(name, '--nfs-version', '4', *map(self.with_args, args))
 
     def write_local(self, name, data):
         path = os.path.join(self.local.name, name)
