@@ -6,7 +6,7 @@ This project is hosted at https://github.com/RidaShamasneh/libnfs-python
 
 This module depends on the libnfs library.
 When building from source you must first install libnfs.
-The prebuilt wheels (Linux and 64-bit Windows) bundle libnfs, so nothing else
+The prebuilt wheels (Linux, 64-bit Windows and macOS arm64) bundle libnfs, so nothing else
 needs to be installed. Libnfs can be found at https://github.com/sahlberg/libnfs
 
 The two main classes in this module are NFS and NFSFH.
@@ -158,6 +158,13 @@ nfs = libnfs.NFS('nfs://server/export?version=4&uid=1000&gid=1000')
 
 The command-line tools take the same arguments in their URLs. Quote the URL in
 PowerShell and cmd, because of the `&`.
+
+## macOS
+
+macOS arm64 (Apple silicon) wheels (Python 3.9 and later, macOS 11 or later)
+are built by the release workflow with a static libnfs, so they need no extra
+library. There are no Intel (x86_64) wheels; on an Intel Mac, build from
+source after installing libnfs.
 
 ## Command-line tools
 
