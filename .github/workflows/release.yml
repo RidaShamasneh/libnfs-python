@@ -54,6 +54,10 @@ jobs:
           - os: windows-2022
             arch: win-amd64
             archs: "AMD64"
+          - os: macos-15
+            arch: macos-arm64
+            archs: "arm64"
+            deployment-target: "11.0"
     steps:
       - uses: actions/checkout@v4
 
@@ -64,6 +68,8 @@ jobs:
           # Build the 32-bit x86 wheels too (cibuildwheel 4 does not by default).
           CIBW_ARCHS_LINUX: ${{ matrix.archs }}
           CIBW_ARCHS_WINDOWS: ${{ matrix.archs }}
+          CIBW_ARCHS_MACOS: ${{ matrix.archs }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment-target }}
 
       - uses: actions/setup-python@v5
         with:
@@ -71,6 +77,8 @@ jobs:
 
       # cibuildwheel 4 dropped Python 3.8; 3.2.1 still builds it, including i686.
       - name: Build the wheels (Python 3.8)
+        # Not built for macOS.
+        if: runner.os != 'macOS'
         uses: pypa/cibuildwheel@v3.2.1
         env:
           CIBW_BUILD: "cp38-*"
