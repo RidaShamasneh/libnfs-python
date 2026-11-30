@@ -5,8 +5,9 @@ This module is an NFS client for Python.
 This project is hosted at https://github.com/RidaShamasneh/libnfs-python
 
 This module depends on the libnfs library.
-You must first install libnfs before you can use this module.
-Libnfs can be found at https://github.com/sahlberg/libnfs
+When building from source you must first install libnfs.
+The prebuilt wheels (Linux and 64-bit Windows) bundle libnfs, so nothing else
+needs to be installed. Libnfs can be found at https://github.com/sahlberg/libnfs
 
 The two main classes in this module are NFS and NFSFH.
 NFS represents an NFS context that describes a mount point.
@@ -142,6 +143,22 @@ object. The drawback is that every context-free handle have to perform their
 own NFS mount internally. If you plan to access multiple/many files you
 should consider using context-full handles instead.
 
+## Windows
+
+64-bit Windows wheels (Python 3.8 and later) are built by the release workflow
+with a static libnfs, so they need no extra DLL.
+
+libnfs has no `getuid()` on Windows and connects as uid/gid 65534 (`nobody`).
+Unless the server squashes users (for example `all_squash` with `anonuid` and
+`anongid` set), pass the user and group to use in the URL:
+
+```python
+nfs = libnfs.NFS('nfs://server/export?version=4&uid=1000&gid=1000')
+```
+
+The command-line tools take the same arguments in their URLs. Quote the URL in
+PowerShell and cmd, because of the `&`.
+
 ## Command-line tools
 
 `utils/` has small tools that also serve as short, complete examples of the
@@ -171,6 +188,16 @@ python setup.py build_ext --inplace
 export NFS_TEST_SERVER=192.0.2.10        # required, else tests are skipped
 export NFS_TEST_EXPORT=/export           # default /export
 export NFS_TEST_ARGS='uid=0&gid=0'       # optional extra URL arguments
+python -m unittest discover -v tests
+```
+
+`NFS_TEST_ARGS` is added to every URL the tests use, including the ones passed
+to the command-line tools. On Windows set the variables like this:
+
+```powershell
+$env:NFS_TEST_SERVER = "192.0.2.10"
+$env:NFS_TEST_EXPORT = "/export"
+$env:NFS_TEST_ARGS = "uid=1000&gid=1000"
 python -m unittest discover -v tests
 ```
 
