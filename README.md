@@ -76,6 +76,31 @@ with nfs.open(path, mode='r') as file:
     print(file.read())
 ```
 
+On an NFSv4 mount, pass a list of attribute numbers to `getattr()`.
+You can define named constants in your code for readability.
+
+By default, `getattr()` returns a dictionary keyed by attribute number.
+It contains only the attributes the server returned. Values are decoded
+into Python types, such as `str` for strings, `(seconds, nanoseconds)`
+for timestamps, and tuples for structures.
+
+Pass `raw=True` to get `(returned_bitmap, raw_xdr_bytes)` instead.
+
+```python
+import libnfs
+
+FATTR4_TYPE = 1
+FATTR4_SIZE = 4
+FATTR4_MODE = 33
+
+nfs = libnfs.NFS('nfs://127.0.0.1/data/tmp/?version=4')
+attrs = nfs.getattr('/foo-test', [FATTR4_TYPE, FATTR4_SIZE])
+print(attrs[FATTR4_TYPE])                 # 1, a regular file
+print(attrs[FATTR4_SIZE])                 # e.g. 63
+
+bitmap, raw = nfs.getattr('/foo-test', [FATTR4_MODE], raw=True)
+```
+
 ## Context-free access
 
 This module also provides a mode where you can directly open and access

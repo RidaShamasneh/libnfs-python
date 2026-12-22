@@ -24,6 +24,7 @@
 #include <ws2tcpip.h>
 #endif
 #include <nfsc/libnfs.h>
+#include <nfsc/libnfs-raw-nfs4.h>
 
 /* NFS_V3 and NFS_V4 are in the raw headers, NFS_V4_1 and NFS_V4_2 only in
  * libnfs builds that have them.  The fallback values are the ones libnfs
@@ -40,6 +41,84 @@
 #ifndef NFS_V4_2
 #define NFS_V4_2 42
 #endif
+
+/* Convert a Python sequence of 32-bit words into a PyMem_Malloc()ed array
+ * for nfs4_getattr().  Returns NULL with an exception set on failure. */
+static uint32_t *bitmap_from_sequence(PyObject *obj, uint32_t *len)
+{
+    PyObject *seq;
+    uint32_t *bitmap;
+    Py_ssize_t i, n;
+
+    if (!PySequence_Check(obj)) {
+        PyErr_SetString(PyExc_TypeError, "bitmap must be a sequence of integers");
+        return NULL;
+    }
+    seq = PySequence_Fast(obj, "bitmap must be a sequence of integers");
+    if (seq == NULL)
+        return NULL;
+    n = PySequence_Fast_GET_SIZE(seq);
+    if (n == 0 || n > INT_MAX) {
+        PyErr_SetString(PyExc_ValueError, "bitmap must hold 1 to INT_MAX words");
+        Py_DECREF(seq);
+        return NULL;
+    }
+    bitmap = PyMem_New(uint32_t, n);
+    if (bitmap == NULL) {
+        PyErr_NoMemory();
+        Py_DECREF(seq);
+        return NULL;
+    }
+    for (i = 0; i < n; i++) {
+        unsigned long word = PyLong_AsUnsignedLong(PySequence_Fast_GET_ITEM(seq, i));
+
+        if (word == (unsigned long)-1 && PyErr_Occurred())
+            goto fail;
+        if (word > 0xFFFFFFFFUL) {
+            PyErr_SetString(PyExc_OverflowError, "bitmap word does not fit in 32 bits");
+            goto fail;
+        }
+        bitmap[i] = (uint32_t)word;
+    }
+    Py_DECREF(seq);
+    *len = (uint32_t)n;
+    return bitmap;
+
+fail:
+    PyMem_Free(bitmap);
+    Py_DECREF(seq);
+    return NULL;
+}
+
+/* Copy a struct fattr4 into a new (bitmap tuple, raw XDR bytes) tuple. */
+static PyObject *fattr4_to_tuple(const struct fattr4 *attrs)
+{
+    PyObject *bitmap, *raw, *ret;
+    u_int i;
+
+    bitmap = PyTuple_New(attrs->attrmask.bitmap4_len);
+    if (bitmap == NULL)
+        return NULL;
+    for (i = 0; i < attrs->attrmask.bitmap4_len; i++) {
+        PyObject *word = PyLong_FromUnsignedLong(attrs->attrmask.bitmap4_val[i]);
+
+        if (word == NULL) {
+            Py_DECREF(bitmap);
+            return NULL;
+        }
+        PyTuple_SET_ITEM(bitmap, i, word);
+    }
+    raw = PyBytes_FromStringAndSize(attrs->attr_vals.attrlist4_val,
+                                    attrs->attr_vals.attrlist4_len);
+    if (raw == NULL) {
+        Py_DECREF(bitmap);
+        return NULL;
+    }
+    ret = PyTuple_Pack(2, bitmap, raw);
+    Py_DECREF(bitmap);
+    Py_DECREF(raw);
+    return ret;
+}
 %}
 
 %init %{
@@ -133,10 +212,49 @@
         free(*$1);
 }
 
+/* Accept the request bitmap as a Python sequence of uint32_t words.
+ * Return the libnfs status and (returned_bitmap, raw_attrs) on success,
+ * or the status and None on a libnfs error. On success, argout copies
+ * the fattr4 buffers into Python objects before freearg releases them.
+ */
+%typemap(in) (const uint32_t *bitmap, uint32_t bitmap_len) {
+    $1 = bitmap_from_sequence($input, &$2);
+    if ($1 == NULL)
+        SWIG_fail;
+}
+%typemap(freearg) (const uint32_t *bitmap, uint32_t bitmap_len) {
+    PyMem_Free((void *)$1);
+}
+
+%typemap(in, numinputs=0) struct fattr4 *attrs (struct fattr4 temp) {
+    memset(&temp, 0, sizeof(temp));
+    $1 = &temp;
+}
+%typemap(argout) struct fattr4 *attrs {
+    PyObject *attrs;
+
+    if (result == 0) {
+        attrs = fattr4_to_tuple($1);
+        if (attrs == NULL) {
+            Py_DECREF($result);
+            SWIG_fail;
+        }
+    } else {
+        Py_INCREF(Py_None);
+        attrs = Py_None;
+    }
+    %append_output(attrs);
+}
+%typemap(freearg) struct fattr4 *attrs {
+    if ($1 != NULL)
+        nfs4_free_fattr4($1);
+}
+
 struct rpc_context;
 struct nfs_context;
 struct AUTH;
 struct nfsfh;
+struct fattr4;
 
 struct timeval {
         uint64_t tv_sec;
@@ -221,6 +339,7 @@ extern int nfs_mount(struct nfs_context *nfs, const char *server, const char *ex
 extern int nfs_stat64(struct nfs_context *nfs, const char *path, struct nfs_stat_64 *st);
 extern int nfs_lstat64(struct nfs_context *nfs, const char *path, struct nfs_stat_64 *st);
 extern int nfs_fstat64(struct nfs_context *nfs, struct nfsfh *nfsfh, struct nfs_stat_64 *st);
+extern int nfs4_getattr(struct nfs_context *nfs, const char *path, const uint32_t *bitmap, uint32_t bitmap_len, struct fattr4 *attrs);
 extern int nfs_open(struct nfs_context *nfs, const char *path, int flags, struct nfsfh **nfsfh);
 extern int nfs_close(struct nfs_context *nfs, struct nfsfh *nfsfh);
 extern int nfs_pread(struct nfs_context *nfs, struct nfsfh *nfsfh, void *buf, size_t count, uint64_t offset);

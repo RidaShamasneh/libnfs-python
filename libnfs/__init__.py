@@ -19,6 +19,7 @@ import stat
 from functools import wraps
 
 from .libnfs import *
+from ._nfs4_attrs import _decode_attrs
 
 try:
     from fcntl import F_RDLCK, F_WRLCK, F_UNLCK
@@ -270,6 +271,26 @@ class NFSFH:
         return nfs_get_error(self._nfs)
 
 
+def attr_bitmap(*attributes):
+    """Build an NFSv4 attribute bitmap from one or more attribute numbers.
+
+    Return a list of unsigned 32-bit words. For example, attr_bitmap(1, 53)
+    returns [2, 2097152] for TYPE and TIME_MODIFY.
+    """
+    if not attributes:
+        raise ValueError('attr_bitmap() needs at least one attribute')
+    bitmap = []
+    for attr in attributes:
+        if not isinstance(attr, int) or isinstance(attr, bool):
+            raise TypeError(f'attribute must be int, not {type(attr).__name__}')
+        if attr < 0:
+            raise ValueError(f'attribute must not be negative: {attr}')
+        word, bit = divmod(attr, 32)
+        bitmap.extend([0] * (word + 1 - len(bitmap)))
+        bitmap[word] |= 1 << bit
+    return bitmap
+
+
 class NFS:
     def __init__(self, url):
         self._url = None
@@ -305,6 +326,25 @@ class NFS:
         if ret == -errno.ENOENT:
                 raise IOError(errno.ENOENT, 'No such file or directory');
         return _stat_to_dict(_stat)
+
+    def getattr(self, path, attributes, raw=False):
+        """NFSv4 GETATTR of path; attributes are attribute numbers, e.g. [1, 4].
+
+        Returns {attribute number: value} for the attributes the server
+        returned; one it did not return is not in the dict.  Values are
+        decoded: times are (seconds, nseconds) and structures are tuples.
+        With raw=True, returns (returned_bitmap, raw_xdr_bytes) instead.
+        Raises IOError if the server refuses the request and ValueError if
+        the reply cannot be decoded.
+        """
+        ret, result = nfs4_getattr(self._nfs, path, attr_bitmap(*attributes))
+        if ret < 0:
+            raise IOError(-ret, '%s (%s)' % (os.strerror(-ret),
+                                             nfs_get_error(self._nfs)))
+        bitmap, raw_attrs = result
+        if raw:
+            return bitmap, raw_attrs
+        return _decode_attrs(bitmap, raw_attrs)
 
     def unlink(self, path):
         ret = nfs_unlink(self._nfs, path)

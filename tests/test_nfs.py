@@ -17,6 +17,7 @@ afterwards.  Only the standard library is needed:
 import errno
 import os
 import stat
+import struct
 import unittest
 import uuid
 
@@ -25,6 +26,15 @@ import libnfs
 SERVER = os.environ.get('NFS_TEST_SERVER')
 EXPORT = os.environ.get('NFS_TEST_EXPORT', '/export')
 EXTRA_ARGS = os.environ.get('NFS_TEST_ARGS', '')
+
+# NFSv4 attribute numbers (RFC 7530) for NFS.getattr()
+FATTR4_SUPPORTED_ATTRS = 0
+FATTR4_TYPE = 1
+FATTR4_SIZE = 4
+FATTR4_MODE = 33
+FATTR4_NUMLINKS = 35
+FATTR4_TIME_ACCESS_SET = 48
+FATTR4_TIME_MODIFY_SET = 54
 
 
 def make_url(version, export=EXPORT):
@@ -365,6 +375,61 @@ class NFSv4Tests(NFSTests, unittest.TestCase):
             self.assertEqual(ret, 0, libnfs.nfs_get_error(ctx))
             ret = libnfs.nfs_lockf(ctx, fh, libnfs.NFS4_F_ULOCK, 10)
             self.assertEqual(ret, 0, libnfs.nfs_get_error(ctx))
+
+    # ----------------------------------------------------------- getattr
+
+    def test_getattr_type_and_size(self):
+        payload = b'getattr test payload\n' * 3
+        self.write_file(self.path('file'), payload)
+
+        attrs = self.nfs.getattr(self.path('file'), [FATTR4_TYPE, FATTR4_SIZE])
+
+        self.assertEqual(attrs[FATTR4_TYPE], 1)     # NF4REG
+        self.assertEqual(attrs[FATTR4_SIZE], len(payload))
+        self.assertEqual(len(attrs), 2)
+        # Plain attribute numbers work as well as named constants.
+        self.assertEqual(self.nfs.getattr(self.path('file'), [1, 4]), attrs)
+
+    def test_getattr_raw(self):
+        payload = b'raw'
+        self.write_file(self.path('file'), payload)
+        self.assertEqual(libnfs.nfs_chmod(self.nfs._nfs, self.path('file'),
+                                          0o640), 0)
+
+        # Raw mode returns the values as XDR bytes, undecoded.
+        bitmap, raw = self.nfs.getattr(self.path('file'),
+                                       [FATTR4_SIZE, FATTR4_MODE],
+                                       raw=True)
+
+        self.assertEqual(bitmap[0], (1 << 4))
+        self.assertEqual(bitmap[1], (1 << 1))   # MODE is 33, bit 1 of word 1
+        self.assertIsInstance(raw, bytes)
+        size, mode = struct.unpack('>QI', raw)  # wire order: SIZE, MODE
+        self.assertEqual(size, len(payload))
+        self.assertEqual(mode, 0o640)
+
+    def test_getattr_all_supported(self):
+        payload = b'all attributes'
+        path = self.path('file')
+        self.write_file(path, payload)
+        self.assertEqual(libnfs.nfs_chmod(self.nfs._nfs, path, 0o640), 0)
+        supported = self.nfs.getattr(path, [FATTR4_SUPPORTED_ATTRS])[
+            FATTR4_SUPPORTED_ATTRS]
+        # Every supported attribute except the write-only *_SET ones, which
+        # GETATTR refuses with NFS4ERR_INVAL.
+        attributes = [word * 32 + bit
+                      for word, mask in enumerate(supported)
+                      for bit in range(32) if mask & (1 << bit)]
+        attributes = [a for a in attributes if a not in
+                      (FATTR4_TIME_ACCESS_SET, FATTR4_TIME_MODIFY_SET)]
+
+        values = self.nfs.getattr(path, attributes)
+
+        self.assertEqual(sorted(values), attributes)
+        self.assertEqual(values[FATTR4_TYPE], 1)        # NF4REG
+        self.assertEqual(values[FATTR4_SIZE], len(payload))
+        self.assertEqual(values[FATTR4_MODE], 0o640)
+        self.assertEqual(values[FATTR4_NUMLINKS], 1)    # a new file
 
 
 if __name__ == '__main__':
